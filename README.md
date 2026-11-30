@@ -2,6 +2,9 @@
 
 Application d’apprentissage de la programmation par contraintes pour le Master DKAI. Le cours propose trois micro-leçons sur les bases et sept sur la modélisation. Les packs privés couvrent le premier exercice du TD/TP 1 et les 12 questions du TD 2, avec sa consigne de projet M2.
 
+
+https://theophilemelquiot.github.io/constraint-lab/
+
 ## Lancer sur ordinateur
 
 Depuis ce dossier, exécute `node serve.mjs` et ouvre [Constraint Lab en local](http://127.0.0.1:4173/). Node.js 20 ou plus récent suffit. Les sources de l’application sont dans `dist/` et s’exécutent directement en HTML, CSS et JavaScript. Le contenu, le moteur du graphe et le stockage sont dans des modules séparés.
