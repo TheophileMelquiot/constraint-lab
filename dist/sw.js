@@ -1,5 +1,5 @@
-const cacheName = 'constraint-lab-shell-v2';
-const assets = ['./', './index.html', './styles.css', './app.mjs', './course.mjs', './model.mjs', './storage.mjs', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
+const cacheName = 'constraint-lab-shell-v3';
+const assets = ['./', './index.html', './styles.css', './app.mjs', './course.mjs', './session2.mjs', './labs.mjs', './lab-models.mjs', './model.mjs', './storage.mjs', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 const entry = new URL('./index.html', self.location.href).href;
 
 self.addEventListener('install', (event) => {

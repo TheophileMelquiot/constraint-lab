@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const { chromium, webkit } = require('playwright');
 const serverFile = fileURLToPath(new URL('../serve.mjs', import.meta.url));
 const packFile = new URL('../private/tdtp-s1-v1.json', import.meta.url);
+const secondPackFile = new URL('../private/td-s2-v1.json', import.meta.url);
 const scratch = await mkdtemp(join(tmpdir(), 'constraint-lab-'));
 const server = spawn(process.execPath, [serverFile, '0', '/constraint-lab/'], { stdio: ['ignore', 'pipe', 'inherit'] });
 let browser;
@@ -19,6 +20,7 @@ try {
   const [line] = await once(server.stdout, 'data');
   const url = String(line).match(/http:\/\/\S+/)[0];
   assert.equal((await fetch(`${url}private/tdtp-s1-v1.json`)).status, 404);
+  assert.equal((await fetch(`${url}private/td-s2-v1.json`)).status, 404);
   browser = process.env.CONSTRAINT_LAB_BROWSER === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: 'chrome' });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, acceptDownloads: true });
   let page = await context.newPage();
@@ -101,8 +103,60 @@ try {
   assert.equal(await page.getByLabel('Note personnelle').inputValue(), 'Cycle à cinq sommets');
   await page.getByRole('button', { name: 'Activer le mode clair' }).click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+
+  await page.getByRole('button', { name: 'Cours', exact: true }).click();
+  await page.getByRole('heading', { name: 'Modelling: Good Practices' }).waitFor();
+  await page.getByRole('button', { name: /Filtrer avec une contrainte globale/ }).click();
+  await page.getByRole('button', { name: 'AC sur ≠' }).click();
+  await page.getByText('0 valeurs retirées.').waitFor();
+  await page.getByRole('button', { name: 'GAC sur alldifferent' }).click();
+  await page.getByText('5 valeurs retirées.').waitFor();
+  await page.reload();
+  await page.getByText('5 valeurs retirées.').waitFor();
+  await screenshot(page, 's2-cours-mobile.png');
+
+  await page.getByRole('button', { name: 'TD officiels', exact: true }).click();
+  const secondPack = JSON.parse(await readFile(secondPackFile, 'utf8'));
+  await importPack(JSON.stringify(secondPack));
+  await page.getByText('est installé sur cet appareil.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: /Latin squares/ }).click();
+  await page.getByRole('button', { name: 'Ligne 1, colonne 1, vide' }).click();
+  await page.getByRole('button', { name: 'Ligne 1, colonne 2, vide' }).click();
+  await page.getByText('2/16 cases remplies · 2 cases en conflit').waitFor();
+  await page.getByRole('button', { name: 'Question suivante' }).click();
+  await page.getByRole('button', { name: 'Afficher un indice' }).click();
+  await page.getByText('Indice de l’énoncé', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Autonome', exact: true }).click();
+  assert.equal(await page.getByText('Indice de l’énoncé', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Afficher la correction' }).click();
+  await page.getByRole('heading', { name: 'Correction proposée par Codex' }).waitFor();
+  await page.reload();
+  await page.getByRole('heading', { name: 'Question 2', exact: true }).waitFor();
+  await page.getByText('2/16 cases remplies · 2 cases en conflit').waitFor();
+
+  await page.getByRole('button', { name: 'Retour aux TD', exact: false }).click();
+  await page.getByRole('button', { name: /Packing items/ }).click();
+  const items = secondPack.exercises[1].lab.sizes;
+  for (let i = 0; i < items.length; i += 1) await page.getByRole('button', { name: new RegExp(`^Objet ${i + 1},`) }).click();
+  await page.getByText('Bac 1 · 20/10 · surcharge').waitFor();
+
+  await page.getByRole('button', { name: 'Retour aux TD', exact: false }).click();
+  await page.getByRole('button', { name: /Car sequencing/ }).click();
+  await page.getByRole('button', { name: 'Classe 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Position 1, vide' }).click();
+  await page.getByRole('button', { name: 'Classe 2', exact: true }).click();
+  await page.getByRole('button', { name: 'Position 2, vide' }).click();
+  await page.getByText('2/8 positions remplies · 1 fenêtre en conflit').waitFor();
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `TD 2 à ${width} px`);
+  }
+  await screenshot(page, 's2-td-mobile.png');
+  await page.getByRole('button', { name: 'Retour aux TD', exact: false }).click();
+  await page.getByRole('button', { name: /League project/ }).click();
+  await page.getByRole('heading', { name: 'Consigne du projet' }).waitFor();
   assert.deepEqual(errors, []);
-  console.log(`Parcours, pack, mise à jour, reprise hors connexion et export validés. Captures : ${scratch}`);
+  console.log(`Parcours des deux sessions, packs, reprise hors connexion et export validés. Captures : ${scratch}`);
 } finally {
   await browser?.close();
   server.kill();

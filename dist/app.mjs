@@ -1,4 +1,5 @@
-import { lessons } from './course.mjs';
+import { lessons, sessions } from './course.mjs';
+import { renderActivity, updateActivity } from './labs.mjs';
 import { COLOUR_NAMES, PALETTE, colouringStatus } from './model.mjs';
 import { installPack, loadPacks, readProgress, saveProgress } from './storage.mjs';
 
@@ -75,12 +76,16 @@ function activityState() {
   return exercise ? progress.tutorials[tutorialKey(pack, exercise)] : null;
 }
 
-function lessonList() {
-  return `<div class="lesson-list">${lessons.map((lesson, i) => {
+function lessonList(items) {
+  return `<div class="lesson-list">${items.map((lesson, i) => {
     const saved = progress.lessons[lesson.id];
     const label = saved?.passed ? 'Réussie' : saved ? 'Commencée' : `${lesson.minutes} min`;
     return `<button class="lesson-row" ${openLesson(lesson.id)}><span class="number">${String(i + 1).padStart(2, '0')}</span><span><strong>${lesson.title}</strong><small lang="en">${lesson.term}</small></span><span class="row-meta">${label} ${arrow}</span></button>`;
   }).join('')}</div>`;
+}
+
+function sessionList() {
+  return sessions.map((session) => `<section class="pack"><div class="section-title"><div><p class="eyebrow">Session ${session.number}</p><h2 lang="en">${session.title}</h2></div><span class="muted">${session.lessons.filter(({ id }) => progress.lessons[id]?.passed).length} / ${session.lessons.length} réussies</span></div>${lessonList(session.lessons)}</section>`).join('');
 }
 
 const heroDiagram = `<svg class="hero-graph" viewBox="0 0 460 300" role="img" aria-label="Graphe de contraintes avec trois variables A, B et C">
@@ -96,16 +101,20 @@ const heroDiagram = `<svg class="hero-graph" viewBox="0 0 460 300" role="img" ar
 function home() {
   const lastLesson = progress.last?.view === 'lesson' && lessons.find(({ id }) => id === progress.last.id);
   const lastExercise = progress.last?.view === 'exercise' && findExercise(progress.last).exercise;
-  const done = lessons.filter(({ id }) => progress.lessons[id]?.passed).length;
   const nextLesson = lessons.find(({ id }) => !progress.lessons[id]?.passed) || lessons[0];
+  const sessionNumber = lastLesson?.session || (lastExercise && findExercise(progress.last).pack.session) || nextLesson.session;
+  const session = sessions.find(({ number }) => number === sessionNumber) || sessions[0];
+  const done = session.lessons.filter(({ id }) => progress.lessons[id]?.passed).length;
+  const nextSession = sessions.find(({ number }) => number !== session.number);
+  const nextLessonInSession = nextSession?.lessons.find(({ id }) => !progress.lessons[id]?.passed) || nextSession?.lessons[0];
   const action = lastLesson || lastExercise ? 'data-action="resume"' : openLesson(nextLesson.id);
-  return `<section class="hero"><div class="hero-content"><p class="eyebrow">Session 1 <span>·</span> Why Constraint Programming?</p><h1>Tout commence<br>par une <em>contrainte.</em></h1><p>Apprends à transformer un problème concret en variables, domaines et règles. Avance une micro-leçon à la fois.</p><button class="button primary" ${action}>${lastLesson || lastExercise ? 'Reprendre mon activité' : 'Commencer le cours'} ${arrow}</button>${lastLesson || lastExercise ? `<small>${escape((lastLesson || lastExercise).title)}</small>` : ''}</div>${heroDiagram}</section>
-    <div class="dashboard"><section aria-labelledby="home-course"><div class="section-title"><div><p class="eyebrow">Parcours</p><h2 id="home-course">Les bases du cours</h2></div><span class="muted">${done} / ${lessons.length} réussies</span></div>${lessonList()}</section>
-    <aside class="side-card"><p class="eyebrow">Mettre en pratique</p><h2>TD / TP 1</h2><p>Applique les bases du cours à la coloration de la carte de France.</p><button class="button secondary" data-nav="tutorials">${packs.length ? 'Voir les exercices' : 'Importer le pack du TD'} ${arrow}</button></aside></div>`;
+  return `<section class="hero"><div class="hero-content"><p class="eyebrow">Session ${sessionNumber} <span>·</span> ${session.title}</p><h1>Tout commence<br>par une <em>contrainte.</em></h1><p>Apprends à transformer un problème concret en variables, domaines et règles. Avance une micro-leçon à la fois.</p><button class="button primary" ${action}>${lastLesson || lastExercise ? 'Reprendre mon activité' : 'Commencer le cours'} ${arrow}</button>${lastLesson || lastExercise ? `<small>${escape((lastLesson || lastExercise).title)}</small>` : ''}</div>${heroDiagram}</section>
+    <div class="dashboard"><section aria-labelledby="home-course"><div class="section-title"><div><p class="eyebrow">Parcours</p><h2 id="home-course">${session.heading}</h2></div><span class="muted">${done} / ${session.lessons.length} réussies</span></div>${lessonList(session.lessons)}</section>
+    <aside class="side-stack">${nextSession ? `<section class="side-card"><p class="eyebrow">Session ${nextSession.number}</p><h2>${nextSession.heading}</h2><p lang="en">${nextSession.title}</p><button class="button secondary" ${openLesson(nextLessonInSession.id)}>Ouvrir la Session ${nextSession.number} ${arrow}</button></section>` : ''}<section class="side-card"><p class="eyebrow">Mettre en pratique</p><h2>TD officiels</h2><p>Retrouve les exercices de coloration et de modélisation.</p><button class="button secondary" data-nav="tutorials">${packs.length ? 'Voir les exercices' : 'Importer un pack de TD'} ${arrow}</button></section></aside></div>`;
 }
 
 function learn() {
-  return `<section class="page-head"><p class="eyebrow">Session 1</p><h1>Why Constraint Programming?</h1><p>Les premières micro-leçons, dans l’ordre des Course Notes.</p></section>${lessonList()}`;
+  return `<section class="page-head"><h1>Le cours</h1><p>Les micro-leçons suivent l’ordre des Course Notes.</p></section>${sessionList()}`;
 }
 
 function powerLab(lab) {
@@ -124,11 +133,13 @@ function lessonView(lesson) {
   const state = lessonState(lesson.id);
   const step = lesson.steps[state.step];
   const savedAnswer = state.answers[state.step];
-  const next = lessons[lessons.indexOf(lesson) + 1];
+  const following = lessons[lessons.indexOf(lesson) + 1];
+  const next = following?.session === lesson.session ? following : null;
   const lab = state.labs[state.step] || {};
-  return `<div class="activity"><button class="text-button" data-nav="learn">← Retour au cours</button><section class="page-head"><p class="eyebrow">Session 1 · <span lang="en">${lesson.term}</span></p><h1>${lesson.title}</h1><p>${lesson.intro}</p></section>
+  const exercise = typeof step.lab === 'object' ? renderActivity(step.lab, lab) : step.lab === 'power' ? powerLab(lab) : step.lab === 'pair' ? pairLab(lab) : '';
+  return `<div class="activity"><button class="text-button" data-nav="learn">← Retour au cours</button><section class="page-head"><p class="eyebrow">Session ${lesson.session} · <span lang="en">${lesson.term}</span></p><h1>${lesson.title}</h1><p>${lesson.intro}</p></section>
   <div class="step-header"><span>Étape ${state.step + 1} / ${lesson.steps.length}</span><progress max="${lesson.steps.length}" value="${state.step + 1}" aria-label="Avancement de la leçon"></progress></div>
-  <section class="lesson-step"><h2>${step.title}</h2><p>${step.text}</p>${step.detail ? `<p class="formula">${step.detail}</p>` : ''}${step.lab === 'power' ? powerLab(lab) : step.lab === 'pair' ? pairLab(lab) : ''}
+  <section class="lesson-step"><h2>${step.title}</h2><p>${step.text}</p>${step.detail ? `<p class="formula">${step.detail}</p>` : ''}${step.code ? `<pre class="code-block"><code>${escape(step.code)}</code></pre>` : ''}${exercise}
   ${step.question ? `<div class="quiz"><h3>${step.question}</h3>${step.options.map((option, i) => `<button class="answer" data-action="answer" data-value="${i}" aria-pressed="${savedAnswer === i}"><span>${String.fromCharCode(65 + i)}</span>${option}</button>`).join('')}<p class="feedback ${savedAnswer === step.answer ? 'correct' : ''}" role="status">${savedAnswer == null ? '' : step.feedback[savedAnswer]}</p></div>` : ''}</section>
   <div class="actions">${state.step ? '<button class="button secondary" data-action="step" data-value="-1">Précédent</button>' : ''}${state.step < lesson.steps.length - 1 ? `<button class="button primary" data-action="step" data-value="1">Continuer ${arrow}</button>` : state.passed ? `<button class="button primary" ${next ? openLesson(next.id) : 'data-nav="tutorials"'}>${next ? 'Leçon suivante' : 'Voir le TD officiel'} ${arrow}</button>` : ''}</div>
   <p class="source">${lesson.source}</p></div>`;
@@ -140,12 +151,16 @@ function packImport() {
 
 function tutorials() {
   return `<section class="page-head"><p class="eyebrow">Travaux dirigés</p><h1>TD officiels</h1><p>Teste tes modèles, rédige sur papier et consulte la correction quand tu le souhaites.</p></section>
-  ${packs.length ? packs.map((pack) => `<section class="pack"><p class="eyebrow">Session ${pack.session}</p><h2>${escape(pack.title)}</h2><div class="lesson-list">${pack.exercises.map((exercise) => {
+  ${packs.length ? packs.map((pack) => `<section class="pack"><p class="eyebrow">Session ${pack.session}</p><h2 lang="en">${escape(pack.title)}</h2>${pack.intro ? `<p class="pack-intro" lang="en">${escape(pack.intro)}</p>` : ''}${pack.toolbox ? `<details class="toolbox" lang="en"><summary>Modelling toolbox</summary><ol>${pack.toolbox.map((item) => `<li>${escape(item)}</li>`).join('')}</ol></details>` : ''}<div class="lesson-list">${pack.exercises.map((exercise) => {
     const tracked = progress.tutorials[tutorialKey(pack, exercise)]?.questions;
     const attempted = exercise.questions.filter(({ id }) => tracked?.[id]?.paper).length;
-    return `<button class="lesson-row" ${openExercise(pack, exercise)}><span class="number">${String(exercise.number).padStart(2, '0')}</span><span><strong lang="en">${escape(exercise.title)}</strong><small>${escape(exercise.source)}</small></span><span class="row-meta">${attempted}/${exercise.questions.length} sur papier ${arrow}</span></button>`;
+    return `<button class="lesson-row" ${openExercise(pack, exercise)}><span class="number">${exercise.kind === 'project' ? 'M2' : String(exercise.number).padStart(2, '0')}</span><span><strong lang="en">${escape(exercise.title)}</strong><small>${escape(exercise.source)}</small></span><span class="row-meta">${attempted}/${exercise.questions.length} sur papier ${arrow}</span></button>`;
   }).join('')}</div></section>`).join('') : '<div class="empty"><h2>Ajouter le TD à cet appareil</h2><p>Sélectionne le fichier JSON du TD depuis l’app Fichiers. Le pack est conservé sur cet appareil et disponible hors connexion.</p></div>'}
     <div class="actions import-actions">${packImport()}</div><div id="pack-message" role="status" class="feedback">${escape(message)}</div>`;
+}
+
+function exerciseTable(table) {
+  return `<div class="exercise-table" lang="en"><table><caption>${escape(table.caption)}</caption>${table.headers ? `<thead><tr>${table.headers.map((cell) => `<th scope="col">${escape(cell)}</th>`).join('')}</tr></thead>` : ''}<tbody>${table.rows.map((row) => `<tr>${row.map((cell, index) => table.rowHeaders && index === 0 ? `<th scope="row">${escape(cell)}</th>` : `<td>${escape(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
 function graphLab(graph, state) {
@@ -173,23 +188,26 @@ function exerciseView(pack, exercise) {
   const saved = questionState(state, question);
   const guided = state.mode === 'guided';
   const revealed = saved.solution && (guided || saved.revealMode === 'independent');
-  return `<div class="activity"><button class="text-button" data-nav="tutorials">← Retour aux TD</button><section class="page-head"><p class="eyebrow">Session ${pack.session} · Exercice ${exercise.number}</p><h1 lang="en">${escape(exercise.title)}</h1><p lang="en">${escape(exercise.prompt)}</p></section>
+  const next = exercise.questions[exercise.questions.indexOf(question) + 1];
+  const title = exercise.kind === 'project' ? 'Consigne du projet' : `Question ${question.number}`;
+  return `<div class="activity"><button class="text-button" data-nav="tutorials">← Retour aux TD</button><section class="page-head"><p class="eyebrow">Session ${pack.session} · ${exercise.kind === 'project' ? 'Projet M2' : `Exercice ${exercise.number}`}</p><h1 lang="en">${escape(exercise.title)}</h1><p lang="en">${escape(exercise.prompt)}</p>${exercise.table ? exerciseTable(exercise.table) : ''}${exercise.context ? `<p lang="en">${escape(exercise.context)}</p>` : ''}</section>
   <div class="segmented" aria-label="Mode de résolution"><button data-action="mode" data-value="guided" aria-pressed="${guided}">Guidée</button><button data-action="mode" data-value="independent" aria-pressed="${!guided}">Autonome</button></div>
-  <section class="lesson-step"><div class="question-list" aria-label="Questions">${exercise.questions.map((item) => `<button class="button secondary" data-action="question" data-value="${item.id}" aria-pressed="${question.id === item.id}">Question ${item.number}${state.questions[item.id]?.paper ? ' ✓' : ''}</button>`).join('')}</div>
-  <h2>Question ${question.number}</h2><p lang="en" class="prompt">${escape(question.prompt)}</p>${guided ? safe(question.help) : ''}
+  <section class="lesson-step">${exercise.questions.length > 1 ? `<div class="question-list" role="group" aria-label="Questions">${exercise.questions.map((item) => `<button class="button secondary" data-action="question" data-value="${item.id}" aria-pressed="${question.id === item.id}">Question ${item.number}${state.questions[item.id]?.paper ? ' ✓' : ''}</button>`).join('')}</div>` : ''}
+  <h2 id="question-title" tabindex="-1">${title}</h2><p lang="en" class="prompt">${escape(question.prompt)}</p>${guided ? safe(question.help) : ''}
   ${exercise.graph ? graphLab(exercise.graph, state) : ''}
+  ${exercise.lab ? renderActivity(exercise.lab, state.lab || {}) : ''}
   <div class="paper"><label for="draft">Note personnelle <span class="muted">(facultatif)</span></label><textarea id="draft" rows="2" placeholder="Note une idée à reprendre après ton brouillon papier.">${escape(saved.draft)}</textarea><label class="check"><input type="checkbox" id="paper" ${saved.paper ? 'checked' : ''}> J’ai rédigé ma réponse sur papier</label></div>
-  ${guided ? `<div class="hints">${question.hints.slice(0, saved.hints).map((hint, i) => `<p><strong>Indice ${i + 1}</strong> ${escape(hint)}</p>`).join('')}${saved.hints < question.hints.length ? '<button class="button secondary" data-action="hint">Afficher un indice</button>' : ''}</div>` : ''}
+  ${guided ? `<div class="hints">${saved.hints && question.officialHint ? `<p><strong>Indice de l’énoncé</strong> <span lang="en">${escape(question.officialHint)}</span></p>` : ''}${question.hints.slice(0, saved.hints).map((hint, i) => `<p><strong>Indice ${i + 1}</strong> ${escape(hint)}</p>`).join('')}${saved.hints < question.hints.length ? '<button class="button secondary" data-action="hint">Afficher un indice</button>' : ''}</div>` : ''}
   <button class="button secondary" data-action="solution">${revealed ? 'Masquer' : 'Afficher'} la correction</button>
-  ${revealed ? `<div class="solution"><h3>${question.correctionOrigin === 'official' ? 'Correction officielle' : 'Correction proposée par Codex'}</h3>${question.solution.map((line) => `<p>${escape(line)}</p>`).join('')}<h4>Vérifie ta réponse</h4><ul>${question.checklist.map((line) => `<li>${escape(line)}</li>`).join('')}</ul></div>` : ''}</section>
+  ${revealed ? `<div class="solution"><h3>${question.correctionOrigin === 'official' ? 'Correction officielle' : 'Correction proposée par Codex'}</h3>${question.solution.map((line) => `<p>${escape(line)}</p>`).join('')}<h4>Vérifie ta réponse</h4><ul>${question.checklist.map((line) => `<li>${escape(line)}</li>`).join('')}</ul></div>` : ''}${next ? `<div class="actions"><button class="button primary" data-action="next-question" data-value="${next.id}">Question suivante ${arrow}</button></div>` : ''}</section>
   ${exercise.prerequisites.some((id) => lessons.some((lesson) => lesson.id === id)) ? `<section class="prerequisites"><h3>Revoir les prérequis</h3>${exercise.prerequisites.map((id) => lessons.find((lesson) => lesson.id === id)).filter(Boolean).map((lesson) => `<button class="text-button" ${openLesson(lesson.id)}>${lesson.title} ${arrow}</button>`).join('')}</section>` : ''}<p class="source">${escape(exercise.source)}</p></div>`;
 }
 
 function progressView() {
   const completed = lessons.filter(({ id }) => progress.lessons[id]?.passed).length;
   const questions = Object.values(progress.tutorials).flatMap(({ questions }) => Object.values(questions));
-  return `<section class="page-head"><p class="eyebrow">Session 1</p><h1>Ta progression</h1><p>Retrouve tes réussites et le travail préparé sur papier.</p></section><div class="metrics"><article><strong>${completed} / ${lessons.length}</strong><span>Micro-leçons réussies</span></article><article><strong>${questions.filter(({ paper }) => paper).length}</strong><span>Réponses travaillées sur papier</span></article><article><strong>${questions.reduce((total, { hints }) => total + hints, 0)}</strong><span>Indices consultés dans les TD</span></article></div>
-  <section class="pack"><h2>Revoir les micro-leçons</h2>${lessonList()}</section>
+  return `<section class="page-head"><h1>Ta progression</h1><p>Retrouve tes réussites et le travail préparé sur papier.</p></section><div class="metrics"><article><strong>${completed} / ${lessons.length}</strong><span>Micro-leçons réussies</span></article><article><strong>${questions.filter(({ paper }) => paper).length}</strong><span>Réponses travaillées sur papier</span></article><article><strong>${questions.reduce((total, { hints }) => total + hints, 0)}</strong><span>Indices consultés dans les TD</span></article></div>
+  ${sessionList()}
   <div class="actions"><button class="button secondary" data-action="export">Exporter le bilan JSON</button></div>`;
 }
 
@@ -223,7 +241,7 @@ function refreshConnection() {
 }
 
 function exportProgress() {
-  const report = { schemaVersion: 1, exportedAt: new Date().toISOString(), lessons: lessons.map(({ id, title, term }) => ({ id, title, term, ...progress.lessons[id] })), tutorials: progress.tutorials };
+  const report = { schemaVersion: 1, exportedAt: new Date().toISOString(), lessons: lessons.map(({ id, title, term, session }) => ({ id, title, term, session, ...progress.lessons[id] })), tutorials: progress.tutorials };
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
   link.download = 'constraint-lab-bilan.json';
@@ -260,6 +278,7 @@ document.addEventListener('click', ({ target }) => {
     }
     if (action === 'power') lab[key] = (lab[key] ?? 3) + Number(amount);
     if (action === 'pair') lab[key] = lab[key] === Number(amount) ? null : Number(amount);
+    if (action === 'activity' && typeof step.lab === 'object') updateActivity(step.lab, lab, value);
     if (action === 'answer') {
       state.answers[state.step] = Number(value);
       state.attempts ??= [];
@@ -276,7 +295,7 @@ document.addEventListener('click', ({ target }) => {
       state.mode = value;
       if (value === 'independent') for (const item of Object.values(state.questions)) item.revealMode = 'guided';
     }
-    if (action === 'question') state.selected = value;
+    if (action === 'question' || action === 'next-question') state.selected = value;
     if (action === 'hint') saved.hints = Math.min(question.hints.length, saved.hints + 1);
     if (action === 'solution') {
       const visible = saved.solution && (state.mode === 'guided' || saved.revealMode === state.mode);
@@ -285,6 +304,7 @@ document.addEventListener('click', ({ target }) => {
       saved.consulted ||= !visible;
     }
     if (action === 'palette') state.palette = Number(value);
+    if (action === 'activity' && exercise.lab) updateActivity(exercise.lab, state.lab ??= {}, value);
     if (action === 'colour') {
       state.colours[value] = state.colours[value] === state.palette ? null : state.palette;
       state.node = Number(value);
@@ -292,6 +312,10 @@ document.addEventListener('click', ({ target }) => {
   }
   persist();
   render(true);
+  if (action === 'next-question') {
+    document.querySelector('#question-title')?.focus();
+    saveActivityPosition();
+  }
 });
 
 main.addEventListener('toggle', ({ target }) => {

@@ -1,4 +1,6 @@
-export const lessons = [
+import { modellingLessons } from './session2.mjs';
+
+const foundations = [
   {
     id: 's1-combinatorial-problems', title: 'Pourquoi la programmation par contraintes ?',
     term: 'Combinatorial Problems', minutes: 3, source: 'Course Notes 1, p. 2–4 · CM 1, diapos 8–11',
@@ -30,3 +32,10 @@ export const lessons = [
     ]
   }
 ];
+
+export const sessions = [
+  { number: 1, title: 'Why Constraint Programming?', heading: 'Les bases du cours', lessons: foundations },
+  { number: 2, title: 'Modelling: Good Practices', heading: 'Construire de bons modèles', lessons: modellingLessons }
+];
+
+export const lessons = sessions.flatMap(({ number, lessons }) => lessons.map((lesson) => ({ ...lesson, session: number })));
