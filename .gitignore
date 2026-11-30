@@ -1,0 +1,6 @@
+private/
+*.pdf
+node_modules/
+*.log
+coverage/
+test-results/
